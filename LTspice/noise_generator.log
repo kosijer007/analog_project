@@ -1,0 +1,20 @@
+LTspice 26.1.1 for Windows
+Circuit: C:\Users\Vukasin Kosijer\Documents\Tongji_docs\analog_project\spice\noise_generator.net
+Start Time: Tue Dec  1 11:07:58 2026
+Options:plotwinsize=0 numdgt=15
+solver = Normal
+Maximum thread count: 22
+tnom = 27
+temp = 27
+method = trap
+Direct Newton iteration succeeded in finding operating point.
+Total elapsed time: 8.949 seconds.
+Total iterations: 2191617
+
+Files loaded:
+C:\Users\Vukasin Kosijer\Documents\Tongji_docs\analog_project\spice\noise_generator.net
+
+v_rms: RMS(V(OUT))=0.0542262376814 FROM 1e-06 TO 0.000401
+v_avg: AVG(V(OUT))=-2.20025439019e-06 FROM 1e-06 TO 0.000401
+i_zener: AVG(-I(V1))=0.0360859620777 FROM 1e-06 TO 0.000401
+i_vcc: AVG(-I(V2))=0.035908486829 FROM 1e-06 TO 0.000401

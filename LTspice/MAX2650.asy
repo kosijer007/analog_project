@@ -1,0 +1,32 @@
+Version 4
+SymbolType CELL
+LINE Normal -32 -40 -32 40
+LINE Normal -32 -40 32 0
+LINE Normal -32 40 32 0
+LINE Normal -96 0 -32 0
+LINE Normal 32 0 96 0
+LINE Normal 0 -96 0 -20
+LINE Normal -96 64 0 64
+LINE Normal 0 64 0 20
+RECTANGLE Normal -96 -96 96 96
+TEXT -108 -12 Right 1 1
+TEXT -108 52 Right 1 2
+TEXT 108 -12 Left 1 3
+TEXT 12 -112 Left 1 4
+WINDOW 0 -88 -112 Left 2
+WINDOW 3 0 80 Center 2
+SYMATTR Prefix X
+SYMATTR Value MAX2650
+SYMATTR Description Wideband DC-to-1GHz 50-ohm Low-Noise Amplifier (18.3dB Gain)
+PIN -96 0 LEFT 8
+PINATTR PinName IN
+PINATTR SpiceOrder 1
+PIN -96 64 LEFT 8
+PINATTR PinName GND
+PINATTR SpiceOrder 2
+PIN 96 0 RIGHT 8
+PINATTR PinName OUT
+PINATTR SpiceOrder 3
+PIN 0 -96 TOP 8
+PINATTR PinName VCC
+PINATTR SpiceOrder 4

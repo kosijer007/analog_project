@@ -1,0 +1,295 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage[margin=0.9in]{geometry}
+\usepackage{setspace}
+\usepackage{titlesec}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{./}{./spice/}}
+\setstretch{1.13}
+
+\titlespacing*{\section}{0pt}{1.1ex plus 0.2ex minus 0.1ex}{0.4ex}
+\titlespacing*{\subsection}{0pt}{0.8ex plus 0.2ex minus 0.1ex}{0.28ex}
+\setlength{\abovedisplayskip}{4pt}
+\setlength{\belowdisplayskip}{4pt}
+\setlength{\abovedisplayshortskip}{2.5pt}
+\setlength{\belowdisplayshortskip}{2.5pt}
+
+% Note: spice/Figure_1.png corresponds to the Monte Carlo plot referred to as Figure_1.webp in the project specification.
+
+\begin{document}
+
+\begin{center}
+    {\Large \textbf{Zener Diode Avalanche Noise as a True Entropy Source for Monte Carlo European-Style Option Pricing}}\\[0.5em]
+    {Vukašin Kosijer}\\[0.1em]
+    {Tongji University and Politecnico di Torino}
+\end{center}
+\vspace{0.1em}
+
+\begin{abstract}
+This paper investigates reverse-biased Zener diode avalanche noise as a candidate physical entropy source for Monte Carlo pricing of European-style options. A wideband noise-conditioning circuit comprising a 1N759 Zener diode and two cascaded MAX2650 low-noise amplifiers is modelled in LTspice, and its transient output waveform is processed in Python via Z-score standardisation to drive a Black--Scholes pricing engine. Crucially, all reported results derive exclusively from electronic circuit simulation rather than measurements from physically constructed hardware. While the simulation demonstrates the proposed circuit topology, signal conditioning, and integration with stochastic financial valuation, software-generated noise does not establish physical randomness. Real-world circuit fabrication, anti-aliased analogue-to-digital conversion, Von Neumann debiasing, Box--Muller Gaussian transformation, and statistical entropy testing remain essential future experimental steps before a hardware true random number generator can be validated.
+\end{abstract}
+
+\section{Circuit Architecture and the Physics of Zener Diode Avalanche Noise}
+
+\subsection{Physical Origin of Avalanche Noise}
+
+Hardware true random number generators (TRNGs) extract unpredictability from microscopic physical fluctuations rather than deterministic algorithms~\cite{stipcevic2014}. Reverse-biased silicon $p\text{-}n$ junctions operated in avalanche breakdown serve as compact solid-state entropy sources~\cite{mckay1954,mcintyre1966}. Under reverse bias $V_R$, mobile carriers deplete across width $W(V_R)$, establishing peak electric field $\mathcal{E}_{\max}$:
+\begin{equation}
+\mathcal{E}_{\max} = \frac{2\,(V_{\mathrm{bi}} + V_R)}{W(V_R)}, \qquad W(V_R) = \sqrt{\frac{2\varepsilon_s (N_A + N_D)}{q N_A N_D}\,(V_{\mathrm{bi}} + V_R)},
+\label{eq:efield}
+\end{equation}
+where $V_{\mathrm{bi}}$ is built-in potential, $\varepsilon_s$ is silicon permittivity, $q$ is elementary charge, and $N_A, N_D$ are doping concentrations~\cite{sze2007}.
+
+Although commercial reference diodes are broadly termed ``Zener diodes,'' two distinct mechanisms govern reverse breakdown~\cite{sze2007}. In heavily doped junctions ($N_A, N_D \gtrsim 10^{18}\,\mathrm{cm}^{-3}$) with breakdown voltage $V_{\mathrm{BR}} \lesssim 5\,\mathrm{V}$, $W \lesssim 10\,\mathrm{nm}$ allows valence electrons to tunnel across the bandgap via quantum \emph{Zener tunnelling}, yielding a negative temperature coefficient. In more lightly doped junctions with $V_{\mathrm{BR}} \gtrsim 6\text{--}8\,\mathrm{V}$---including the $12\,\mathrm{V}$ 1N759 diode used here~\cite{centralsemi1n759}---direct tunnelling is suppressed and breakdown proceeds via \emph{avalanche multiplication}, exhibiting a positive temperature coefficient as phonon scattering shortens carrier free paths~\cite{sze2007}. This study targets avalanche noise rather than Zener tunnelling.
+
+Inside a wide reverse-biased depletion layer, thermally generated carriers accelerate in $\mathcal{E}(x)$ across random free-flight distances between phonon collisions until exceeding silicon's impact-ionisation threshold ($\approx \frac{3}{2}E_g$)~\cite{mckay1954,sze2007}. Inelastic collisions generate secondary electron--hole pairs, initiating cascades governed by ionisation coefficients $\alpha_n(\mathcal{E}), \alpha_p(\mathcal{E})$ and multiplication factor $M = [1 - \int_0^W \alpha_{\mathrm{eff}}(x)\,dx]^{-1}$. Because free-flight intervals, energy partitions, and impact positions are inherently stochastic, secondary carrier yields fluctuate randomly per event~\cite{mcintyre1966}, reinforced near breakdown onset by bistable defect microplasmas~\cite{haitz1964}. Under McIntyre's uniform-diode theory, these cascades generate broadband excess current shot noise~\cite{mcintyre1966}:
+\begin{equation}
+S_I(f) = 2\,q\,I_0\,M^2\,F(M), \qquad F(M) = M \left[1 - (1 - k)\left(\frac{M-1}{M}\right)^{\!2}\right],
+\label{eq:mcintyre}
+\end{equation}
+where $I_0$ is primary saturation current, $F(M)$ is the excess noise factor, and $k = \alpha_p/\alpha_n$. Because silicon depletion transit times $\tau_t = W/v_{\mathrm{sat}}$ span picoseconds~\cite{sze2007}, avalanche noise approximates white noise across tens to hundreds of megahertz. Real hardware deviates via low-frequency $1/f$ drift and $RC$ roll-off from junction capacitance $C_j(V_R)$, series resistance $R_S$, and package parasitics. Noise properties also vary markedly across diode part numbers, lots, temperature, and bias current, so not all Zener diodes behave equivalently.
+
+\subsection{Architecture and Signal Conditioning of the Electronic Circuit}
+
+The circuit topology is specified in \texttt{spice/noise\_generator.asc} (Fig.~\ref{fig:schematic}), routing a reverse-biased diode network through an AC-coupled, dual-stage $50\,\Omega$ wideband LNA chain into a matched $50\,\Omega$ load.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[>=Stealth, thick, font=\small]
+    % --- Supply +14V (V1) and Zener Diode D1 (Cathode to +14V, Anode to N1) ---
+    \draw (-0.35,5.05) -- (0.35,5.05);
+    \node[above] at (0.0,5.18) {$+14\,\mathrm{V}\;(V_1)$};
+    \draw (0.0,5.05) -- (0.0,4.00);
+    % Zener diode symbol (pointing up: anode at y=3.25, cathode bar at y=4.00)
+    \draw (-0.40,4.15) -- (-0.30,4.00) -- (0.30,4.00) -- (0.40,3.85);
+    \draw (-0.30,3.25) -- (0.30,3.25) -- (0.0,4.00) -- cycle;
+    \draw (0.0,3.25) -- (0.0,2.30);
+    \node[left, align=right] at (-0.55,3.62) {$D_1$\\{\footnotesize (1N759)}};
+    % --- Bias Resistor R1 (30 ohm) to Ground ---
+    \fill (0.0,2.30) circle (1.8pt);
+    \draw (0.0,2.30) -- (0.0,1.60)
+          -- (0.18,1.50) -- (-0.18,1.32) -- (0.18,1.14)
+          -- (-0.18,0.96) -- (0.18,0.78) -- (0.0,0.60) -- (0.0,0.0);
+    \node[left] at (-0.38,1.10) {$R_1 = 30\,\Omega$};
+    \draw (-0.28,0.0) -- (0.28,0.0)
+          (-0.18,-0.12) -- (0.18,-0.12)
+          (-0.08,-0.24) -- (0.08,-0.24);
+    % --- Input Coupling Capacitor C1 (470 pF) ---
+    \draw (0.0,2.30) -- (1.55,2.30);
+    \draw (1.55,1.90) -- (1.55,2.70)
+          (1.80,1.90) -- (1.80,2.70);
+    \draw (1.80,2.30) -- (3.40,2.30);
+    \node[above] at (1.675,2.82) {$C_1 = 470\,\mathrm{pF}$};
+    % --- First Amplifier Stage U1 (MAX2650) ---
+    \draw[fill=gray!8] (3.40,0.50) rectangle (6.60,3.40);
+    \draw (4.55,1.95) -- (4.55,2.65) -- (5.45,2.30) -- cycle;
+    \node[right, font=\scriptsize] at (3.52,2.30) {IN};
+    \node[left,  font=\scriptsize] at (6.48,2.30) {OUT};
+    \node[below, font=\scriptsize] at (5.00,3.30) {VCC};
+    \node[above, font=\scriptsize] at (5.00,0.60) {GND};
+    \node[font=\footnotesize]      at (5.00,1.45) {$U_1$: MAX2650};
+    % U1 Ground
+    \draw (5.00,0.50) -- (5.00,0.0);
+    \draw (4.72,0.0) -- (5.28,0.0)
+          (4.82,-0.12) -- (5.18,-0.12)
+          (4.92,-0.24) -- (5.08,-0.24);
+    % --- Direct Interstage Connection (U1 OUT to U2 IN) ---
+    \draw (6.60,2.30) -- (8.00,2.30);
+    % --- Second Amplifier Stage U2 (MAX2650) ---
+    \draw[fill=gray!8] (8.00,0.50) rectangle (11.20,3.40);
+    \draw (9.15,1.95) -- (9.15,2.65) -- (10.05,2.30) -- cycle;
+    \node[right, font=\scriptsize] at (8.12,2.30)  {IN};
+    \node[left,  font=\scriptsize] at (11.08,2.30) {OUT};
+    \node[below, font=\scriptsize] at (9.60,3.30)  {VCC};
+    \node[above, font=\scriptsize] at (9.60,0.60)  {GND};
+    \node[font=\footnotesize]      at (9.60,1.45)  {$U_2$: MAX2650};
+    % U2 Ground
+    \draw (9.60,0.50) -- (9.60,0.0);
+    \draw (9.32,0.0) -- (9.88,0.0)
+          (9.42,-0.12) -- (9.78,-0.12)
+          (9.52,-0.24) -- (9.68,-0.24);
+    % --- +5V Supply Rail (V2) and Decoupling Capacitor C3 (0.1 uF) ---
+    \draw[fill=white] (3.65,5.10) circle (2.2pt);
+    \node[left] at (3.50,5.10) {$+5\,\mathrm{V}\;(V_2)$};
+    \draw (3.73,5.10) -- (11.68,5.10);
+    \draw (5.00,5.10) -- (5.00,3.40);
+    \draw (9.60,5.10) -- (9.60,3.40);
+    \fill (5.00,5.10) circle (1.8pt);
+    \fill (9.60,5.10) circle (1.8pt);
+    \draw (11.68,4.70) -- (11.68,5.50)
+          (11.93,4.70) -- (11.93,5.50);
+    \node[above] at (11.805,5.62) {$C_3 = 0.1\,\mu\mathrm{F}$};
+    \draw (11.93,5.10) -- (12.65,5.10) -- (12.65,4.40);
+    \draw (12.37,4.40) -- (12.93,4.40)
+          (12.47,4.28) -- (12.83,4.28)
+          (12.57,4.16) -- (12.73,4.16);
+    % --- Output Coupling Capacitor C2 (470 pF) ---
+    \draw (11.20,2.30) -- (12.55,2.30);
+    \draw (12.55,1.90) -- (12.55,2.70)
+          (12.80,1.90) -- (12.80,2.70);
+    \draw (12.80,2.30) -- (15.40,2.30);
+    \node[above] at (12.675,2.82) {$C_2 = 470\,\mathrm{pF}$};
+    % --- Output Node OUT and Load Resistor RLOAD (50 ohm) ---
+    \fill (14.50,2.30) circle (1.8pt);
+    \draw[fill=white] (15.40,2.30) circle (2.2pt);
+    \node[right] at (15.58,2.30) {\texttt{OUT}};
+    \draw (14.50,2.30) -- (14.50,1.60)
+          -- (14.68,1.50) -- (14.32,1.32) -- (14.68,1.14)
+          -- (14.32,0.96) -- (14.68,0.78) -- (14.50,0.60) -- (14.50,0.0);
+    \node[right] at (14.88,1.10) {$R_{\mathrm{LOAD}} = 50\,\Omega$};
+    \draw (14.22,0.0) -- (14.78,0.0)
+          (14.32,-0.12) -- (14.68,-0.12)
+          (14.42,-0.24) -- (14.58,-0.24);
+\end{tikzpicture}%
+}
+\caption{Circuit topology from \texttt{spice/noise\_generator.asc}: 1N759 Zener diode $D_1$, bias resistor $R_1$, AC-coupling capacitors $C_1$ and $C_2$, cascaded MAX2650 LNAs $U_1$--$U_2$, supply bypass $C_3$, and $50\,\Omega$ load $R_{\mathrm{LOAD}}$.}
+\label{fig:schematic}
+\end{figure}
+
+\textbf{Zener Biasing ($V_1 = 14\,\mathrm{V}$, $D_1 = \text{1N759}$, $R_1 = 30\,\Omega$):} The $+14\,\mathrm{V}$ rail forces $D_1$ ($V_Z = 12\,\mathrm{V}$~\cite{centralsemi1n759}) into reverse breakdown through shunt resistor $R_1$ to ground:
+\begin{equation}
+I_Z = \frac{V_1 - V_Z}{R_1 + R_S},
+\label{eq:zenerbias}
+\end{equation}
+giving $I_Z \approx 36.4\,\mathrm{mA}$ for $R_S = 25\,\Omega$, matching logged current \texttt{i\_zener} $= 36.09\,\mathrm{mA}$. Resistor $R_1$ limits current and develops AC noise across a $\sim 1.08\,\mathrm{V}$ DC pedestal. Because $36.1\,\mathrm{mA}$ dissipates $\sim 466\,\mathrm{mW}$ (near the $500\,\mathrm{mW}$ limit~\cite{centralsemi1n759}), physical TRNGs normally bias at lower currents to preserve microplasma variance.
+
+\textbf{Input Coupling ($C_1 = 470\,\mathrm{pF}$):} Capacitor $C_1$ blocks the $1.08\,\mathrm{V}$ DC pedestal while coupling AC noise into $U_1$'s $50\,\Omega$ input ($f_{c1} \approx [2\pi C_1 (50\,\Omega + R_1 \parallel R_S)]^{-1} \approx 5.3\,\mathrm{MHz}$).
+
+\textbf{Dual Amplification ($U_1, U_2 = \text{MAX2650}$, $V_2 = 5\,\mathrm{V}$):} Two $+5\,\mathrm{V}$ MAX2650 $50\,\Omega$ LNAs ($18.3\,\mathrm{dB}$ or $8.22\,\mathrm{V/V}$ matched gain per stage, DC--$1\,\mathrm{GHz}$~\cite{maxim2650}) boost millivolt noise by $36.6\,\mathrm{dB}$ ($67.6\,\mathrm{V/V}$) without single-stage bandwidth collapse. In \texttt{noise\_generator.asc}, $U_1$ \texttt{OUT} wires directly to $U_2$ \texttt{IN}; physical MAX2650 chips require an interstage blocking capacitor~\cite{maxim2650}.
+
+\textbf{Output Coupling and Load ($C_2 = 470\,\mathrm{pF}$, $C_3 = 0.1\,\mu\mathrm{F}$, $R_{\mathrm{LOAD}} = 50\,\Omega$):} Capacitor $C_3$ decouples the $+5\,\mathrm{V}$ rail (\texttt{i\_vcc} $= 35.91\,\mathrm{mA}$), while $C_2$ strips DC offset into $R_{\mathrm{LOAD}}$ ($f_{c2} = [2\pi C_2(50\,\Omega + 50\,\Omega)]^{-1} \approx 3.4\,\mathrm{MHz}$), yielding simulated \texttt{v\_rms} $= 54.23\,\mathrm{mV}$ and \texttt{v\_avg} $= -2.20\,\mu\mathrm{V}$.
+
+\subsection{Circuit Simulation and Its Behavioural Limitations}
+
+Because SPICE transient analysis solves deterministic equations without intrinsic shot noise, \texttt{.subckt 1N759} pairs deterministic core \texttt{D1N759\_CORE} (\texttt{IS=1e-12}, \texttt{RS=25}, \texttt{N=1.5}, \texttt{CJO=35p}, \texttt{VJ=0.75}, \texttt{M=0.33}, \texttt{BV=12.0}, \texttt{IBV=20m}) and zero-volt sensor \texttt{V\_SENSE} with behavioural source \texttt{B\_AVAL}:
+\begin{equation}
+V_{\mathrm{aval}}(t) = \frac{V_{\mathrm{AVAL}}}{\sqrt{12}}\,\tanh\!\left(\frac{\max(0, -I_{\mathrm{sense}})}{1\,\mathrm{mA}}\right) \sum_{k=0}^{11} \mathrm{white}\!\left(t\cdot F_{\mathrm{NOISE}} + k\cdot 10^7 + \mathrm{SEED}\cdot 1.3\cdot 10^8\right),
+\label{eq:baval}
+\end{equation}
+with \texttt{F\_NOISE = 250Meg}, \texttt{V\_AVAL = 8.4m}, and \texttt{SEED = 0}. Summing 12 shifted \texttt{white()} splines divided by $\sqrt{12}$ yields an Irwin--Hall Gaussian approximation gated by reverse breakdown current. Similarly, \texttt{.subckt MAX2650} is a behavioural macro-model (\texttt{R\_IN=50}, \texttt{B\_GAIN} open-circuit factor $16.4449$, pole \texttt{R\_BW=1k}, \texttt{C\_BW=0.177p} at $\approx 899\,\mathrm{MHz}$, limiter \texttt{B\_COMP}, and \texttt{R\_OUT=50}). Directive \texttt{.tran 0 401u 1u 2n} exports \texttt{noise\_output.wav} via \texttt{.wave noise\_output.wav 16 25000000 V(OUT)} (16-bit PCM, $25\,\mathrm{MHz}$, $10,001$ samples). With \texttt{SEED = 0}, \texttt{white()} is deterministic: a realistic simulated waveform does not prove physical entropy, which requires hardware measurement.
+
+\section{Signal Acquisition, Von Neumann Debiasing, and Box--Muller Transformation}
+
+\subsection{From Physical Noise to Digital Data}
+
+Using a physical circuit for Monte Carlo simulation requires six stages: (1) analogue avalanche noise generation; (2) amplification and AC conditioning; (3) analogue-to-digital conversion (ADC); (4) binary debiasing; (5) uniform variate construction on $(0,1)$; and (6) Gaussian transformation. In Stage~3, ADC sampling rate $f_s$, resolution, and bandwidth $B$ are critical: an anti-aliasing filter below $f_s/2$ prevents wideband noise (up to $\sim 900\,\mathrm{MHz}$) from folding into baseband (absent in the $25\,\mathrm{MHz}$ WAV export), while sampling above $2B$ introduces consecutive correlation across $\tau_c \sim (2\pi B)^{-1}$.
+
+\subsection{Von Neumann Debiasing}
+
+Comparator offsets and ADC asymmetry bias raw binary streams ($\Pr(1) = p \neq 0.5$). To remove static first-order bias without knowing $p$, the hardware design specifies Von Neumann debiasing on non-overlapping pairs $(b_{2m-1}, b_{2m})$~\cite{vonneumann1951}:
+\begin{equation}
+(0,0) \mapsto \text{discard}, \quad (1,1) \mapsto \text{discard}, \quad (0,1) \mapsto 0, \quad (1,0) \mapsto 1.
+\label{eq:vonneumann}
+\end{equation}
+For $\mathrm{i.i.d.}$ Bernoulli($p$) inputs, $\Pr(0,1) = \Pr(1,0) = p(1-p)$, ensuring unbiased outputs $\Pr(0) = \Pr(1) = 1/2$. However, output rate is variable and capped below $25\%$, and Eq.~\eqref{eq:vonneumann} neither eliminates serial correlation nor creates entropy from deterministic data~\cite{barker2018}.
+
+\subsection{Box--Muller Transformation}
+
+Black--Scholes simulations require standard normal variates $Z \sim \mathcal{N}(0,1)$. Grouping debiased bits into independent uniform variables $U_1, U_2 \in (0,1)$, the Box--Muller transformation yields exact Gaussian pairs~\cite{boxmuller1958}:
+\begin{equation}
+Z_1 = \sqrt{-2\ln U_1}\,\cos(2\pi U_2), \qquad Z_2 = \sqrt{-2\ln U_1}\,\sin(2\pi U_2),
+\label{eq:boxmuller}
+\end{equation}
+based on polar normal coordinates $(R^2 \sim \chi_2^2, \Theta \sim \mathcal{U}[0,2\pi))$. Critically, Von Neumann debiasing removes binary skew, Box--Muller converts uniform inputs into Gaussian variates, and Z-score normalisation merely rescales sample moments; these operations are distinct.
+
+\subsection{Proposed Hardware Pipeline vs.\ Current Simulation Implementation}
+
+While \texttt{README.md} assigns Von Neumann and Box--Muller processing to real hardware, \texttt{black\_scholes\_pricing.py} implements \emph{neither} algorithm. Instead, \texttt{data\_Checking()} converts the 16-bit WAV samples $x_i$ to \texttt{float64} and applies Z-score normalisation:
+\begin{equation}
+Z_i = \frac{x_i - \mu}{\sigma},
+\label{eq:zscore}
+\end{equation}
+relying on LTspice's 12-term \texttt{white()} sum (Eq.~\eqref{eq:baval}) already approximating a Gaussian waveform.
+
+\section{Black--Scholes Model, Monte Carlo Implementation, and Analysis of Simulated Data}
+
+\subsection{Black--Scholes Option Pricing Framework}
+
+Under the risk-neutral Black--Scholes model~\cite{blackscholes1973}, an underlying asset $S_t$ with initial price $S_0$, risk-free rate $r$, volatility $\sigma$, and maturity $T$ follows geometric Brownian motion:
+\begin{equation}
+dS_t = r S_t\,dt + \sigma S_t\,dW_t, \qquad S_T = S_0 \exp\!\left[\left(r - \frac{\sigma^2}{2}\right)T + \sigma\sqrt{T}\,Z\right],
+\label{eq:bs_gbm}
+\end{equation}
+where $Z \sim \mathcal{N}(0,1)$. For a European call with strike $K$, $C_0 = e^{-rT}\,\mathbb{E}[\max(S_T - K, 0)]$ is estimated via Monte Carlo averaging over $N$ draws $Z^{(i)}$~\cite{boyle1977}:
+\begin{equation}
+\hat{C}_0 = \frac{e^{-rT}}{N}\sum_{i=1}^{N} \max\!\left(S_T^{(i)} - K,\, 0\right).
+\label{eq:mc_price}
+\end{equation}
+
+\subsection{Implementation in Python}
+
+The script \texttt{black\_scholes\_pricing.py} reads \texttt{spice/noise\_output.wav} via \texttt{scipy.io.wavfile.read} ($N = 10,001$ samples), casts values to \texttt{float64}, computes empirical mean ($\mu = -16.84\,\mathrm{LSB}$) and standard deviation ($\sigma = 2027.83\,\mathrm{LSB}$), and applies Eq.~\eqref{eq:zscore} in \texttt{data\_Checking()} (skewness $-0.020$, excess kurtosis $-0.205$, lag-1 correlation $-0.037$). All $10,001$ standardised samples evaluate terminal payoffs $S_T^{(i)}$ and $\hat{C}_0$ via Eqs.~\eqref{eq:bs_gbm}--\eqref{eq:mc_price}. Next, daily paths (\texttt{time = int(252*T)}, $\Delta t = 1/252$, \texttt{num\_paths = min(100, len(data)//time)}) evolve via
+\begin{equation}
+S_{t+\Delta t} = S_t \exp\!\left[\left(r - \frac{\sigma^2}{2}\right)\Delta t + \sigma\sqrt{\Delta t}\,Z_t\right].
+\label{eq:gbm_step}
+\end{equation}
+Inputs ($S_0, K, r, T, \sigma$) are read via interactive \texttt{input()}, leaving $K, r, \sigma$ unrecorded in code; the same \texttt{data} vector is also reused for both pricing and plotting.
+
+\subsection{Analysis of Simulated Stock-Price Trajectories}
+
+Figure~\ref{fig:mc_paths} presents the output of \texttt{black\_scholes\_pricing.py} (\texttt{spice/Figure\_1.png}, referred to as \texttt{Figure\_1.webp}). With $T = 1\,\mathrm{year}$ ($252$ steps/path) and $10,001$ samples, $\lfloor 10,001 / 252 \rfloor = 39$ complete paths are drawn ($9,828$ samples consumed, $173$ unused), distinct from the full $10,001$ samples used in $\hat{C}_0$. Starting near $S_0 \approx \$100$, paths fan out to roughly $\$60\text{--}\$157$ at $t=1.0$ because accumulated shocks $\sigma\sqrt{\Delta t}Z_t$ drive log-price standard deviation $\sigma\sqrt{t}$, with volatility $\sigma$ governing dispersion and cumulative shock signs dictating whether paths finish above or below $S_0$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.69\textwidth]{Figure_1.png}
+\caption{Monte Carlo Black--Scholes stock-price paths generated by \texttt{black\_scholes\_pricing.py} from simulated \texttt{noise\_output.wav} ($N = 10,001$ samples; $\lfloor 10,001/252 \rfloor = 39$ one-year daily paths from $S_0 \approx \$100$). Minor legend/axis artefacts reflect raw script output.}
+\label{fig:mc_paths}
+\end{figure}
+
+\subsection{Limitations, Future Experimental Validation, and Conclusion}
+
+Key limitations remain: (1) LTspice's \texttt{white()} function (\texttt{SEED = 0}) is deterministic; (2) Z-score scaling neither proves Gaussianity nor removes correlation; (3) Von Neumann and Box--Muller stages are unimplemented; (4) $N = 10,001$ samples are modest and reused; and (5) outputs lack hardware validation. Future validation requires fabricating an RF-shielded PCB (with interstage MAX2650 blocking capacitors and safe 1N759 biasing), acquiring anti-aliased ADC data, running Von Neumann and Box--Muller processing, passing NIST SP~800-90B tests~\cite{barker2018}, and benchmarking hardware-driven $\hat{C}_0$ against closed-form Black--Scholes prices and standard PRNGs. Thus, this paper offers a simulation feasibility framework awaiting physical verification.
+
+\begin{thebibliography}{99}
+\setlength{\itemsep}{0.5pt}
+\footnotesize
+
+\bibitem{stipcevic2014}
+M.~Stip\v{c}evi\'c and \c{C}.~K.~Ko\c{c}, ``True random number generators,'' in \emph{Open Problems in Mathematics and Computational Science}, \c{C}.~K.~Ko\c{c}, Ed. Cham, Switzerland: Springer, 2014, pp. 275--315.
+
+\bibitem{mckay1954}
+K.~G.~McKay, ``Avalanche breakdown in silicon,'' \emph{Phys. Rev.}, vol. 94, no. 4, pp. 877--884, May 1954.
+
+\bibitem{mcintyre1966}
+R.~J.~McIntyre, ``Multiplication noise in uniform avalanche diodes,'' \emph{IEEE Trans. Electron Devices}, vol. ED-13, no. 1, pp. 164--168, Jan. 1966.
+
+\bibitem{sze2007}
+S.~M.~Sze and K.~K.~Ng, \emph{Physics of Semiconductor Devices}, 3rd ed. Hoboken, NJ, USA: Wiley-Interscience, 2007.
+
+\bibitem{centralsemi1n759}
+Central Semiconductor Corp., \emph{1N746A thru 1N759A: Silicon Zener Diode (500 mW) Datasheet}, Hauppauge, NY, USA.
+
+\bibitem{haitz1964}
+R.~H.~Haitz, ``Model for the electrical behavior of a microplasma,'' \emph{J. Appl. Phys.}, vol. 35, no. 5, pp. 1370--1376, May 1964.
+
+\bibitem{maxim2650}
+Maxim Integrated (Analog Devices), \emph{MAX2650: DC-to-Microwave, +5V Low-Noise Amplifier Datasheet}, Rev. 3, Sunnyvale, CA, USA.
+
+\bibitem{vonneumann1951}
+J.~von~Neumann, ``Various techniques used in connection with random digits,'' in \emph{Monte Carlo Method}, Nat. Bur. Stand. Appl. Math. Ser., vol. 12. Washington, DC, USA: U.S. Gov. Print. Off., 1951, pp. 36--38.
+
+\bibitem{barker2018}
+E.~Barker and J.~Kelsey, \emph{Recommendation for the Entropy Sources Used for Random Bit Generation}, NIST Special Publication 800-90B, Nat. Inst. Stand. Technol., Gaithersburg, MD, USA, Jan. 2018.
+
+\bibitem{boxmuller1958}
+G.~E.~P.~Box and M.~E.~Muller, ``A note on the generation of random normal deviates,'' \emph{Ann. Math. Statist.}, vol. 29, no. 2, pp. 610--611, Jun. 1958.
+
+\bibitem{blackscholes1973}
+F.~Black and M.~Scholes, ``The pricing of options and corporate liabilities,'' \emph{J. Polit. Econ.}, vol. 81, no. 3, pp. 637--654, May--Jun. 1973.
+
+\bibitem{boyle1977}
+P.~P.~Boyle, ``Options: A Monte Carlo approach,'' \emph{J. Financ. Econ.}, vol. 4, no. 3, pp. 323--338, May 1977.
+
+\end{thebibliography}
+
+\end{document}
