@@ -4,8 +4,6 @@ An interdisciplinary hardware-to-finance feasibility study connecting **analogue
 
 > **Important Scope Note:** The results currently included in this repository are generated exclusively from an **LTspice behavioural circuit simulation** and Python post-processing—not measurements from a physically constructed hardware prototype. Actual physical randomness and entropy quality remain to be established through PCB fabrication, real-time acquisition, and statistical validation.
 
-![Black–Scholes Monte Carlo Simulation](spice/Figure_1.png)
-
 ---
 
 ## Project Overview & Pipeline
@@ -41,11 +39,11 @@ analog_project/
 ├── README.md                  # Project overview and usage guide
 ├── black_scholes_pricing.py   # WAV standardisation, European call pricer & path plotter
 ├── paper.tex                  # Complete 5-page LaTeX research paper
+├── Figure_1.png           # Simulated 39-path Black–Scholes trajectory output
 └── spice/
     ├── noise_generator.asc    # LTspice circuit schematic & behavioural models
     ├── MAX2650.asy            # Custom LTspice symbol for the MAX2650 LNA
     ├── noise_output.wav       # 16-bit, 25 MHz simulated output waveform (10,001 samples)
-    └── Figure_1.png           # Simulated 39-path Black–Scholes trajectory output
 ```
 
 > **Git Tip:** When pushing to GitHub, ignore bulky LTspice transient files (`spice/*.raw`, `spice/*.op.raw`, `spice/*.db`, `spice/*.log`) in `.gitignore`—in particular, `noise_generator.raw` exceeds $100\,\mathrm{MB}$.
